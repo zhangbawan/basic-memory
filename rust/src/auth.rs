@@ -1,7 +1,31 @@
+use std::collections::HashMap;
+use std::sync::{OnceLock, RwLock};
+use std::time::{Duration, Instant};
+
 use axum::http::{HeaderMap, StatusCode, header};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
+use sha2::{Digest, Sha256};
 
 use crate::config::{AppConfig, UserAccount, UserRole};
+
+const AUTH_CACHE_TTL: Duration = Duration::from_secs(300);
+const AUTH_CACHE_MAX_ENTRIES: usize = 64;
+
+static AUTH_CACHE: OnceLock<RwLock<HashMap<[u8; 32], (AuthIdentity, Instant)>>> = OnceLock::new();
+
+fn auth_cache() -> &'static RwLock<HashMap<[u8; 32], (AuthIdentity, Instant)>> {
+    AUTH_CACHE.get_or_init(|| RwLock::new(HashMap::new()))
+}
+
+fn cache_key(username: &str, password: &str, expected_hash: &str) -> [u8; 32] {
+    let mut hasher = Sha256::new();
+    hasher.update(username.as_bytes());
+    hasher.update(b"\0");
+    hasher.update(password.as_bytes());
+    hasher.update(b"\0");
+    hasher.update(expected_hash.as_bytes());
+    hasher.finalize().into()
+}
 
 #[derive(Debug, Clone)]
 pub struct AuthIdentity {
@@ -54,33 +78,54 @@ pub fn authenticate(
         .split_once(':')
         .ok_or((StatusCode::UNAUTHORIZED, "Malformed Basic credentials"))?;
 
-    let account = find_verified_user(&config.users, username, password)
+    let user = config
+        .users
+        .iter()
+        .find(|u| u.username == username)
         .ok_or((StatusCode::UNAUTHORIZED, "Invalid username or password"))?;
 
-    if require_full && account.role != UserRole::Full {
+    let key = cache_key(username, password, &user.password_hash);
+    let cached_identity = auth_cache()
+        .read()
+        .ok()
+        .and_then(|map| map.get(&key).cloned())
+        .filter(|(_, exp)| Instant::now() < *exp)
+        .map(|(id, _)| id);
+
+    let identity = if let Some(id) = cached_identity {
+        id
+    } else {
+        let account = verify_user_password(user, password)
+            .ok_or((StatusCode::UNAUTHORIZED, "Invalid username or password"))?;
+        let default_machine = account
+            .default_machine
+            .clone()
+            .unwrap_or_else(|| infer_machine_from_user(&account.username));
+        let id = AuthIdentity {
+            username: account.username.clone(),
+            role: account.role,
+            default_machine,
+        };
+        if let Ok(mut map) = auth_cache().write() {
+            let now = Instant::now();
+            map.retain(|_, (_, exp)| *exp > now);
+            if map.len() >= AUTH_CACHE_MAX_ENTRIES {
+                map.clear();
+            }
+            map.insert(key, (id.clone(), now + AUTH_CACHE_TTL));
+        }
+        id
+    };
+
+    if require_full && identity.role != UserRole::Full {
         return Err((StatusCode::FORBIDDEN, "Account is restricted to MCP access"));
     }
 
-    let default_machine = account
-        .default_machine
-        .clone()
-        .unwrap_or_else(|| infer_machine_from_user(&account.username));
-
-    Ok(AuthIdentity {
-        username: account.username.clone(),
-        role: account.role,
-        default_machine,
-    })
+    Ok(identity)
 }
 
-fn find_verified_user<'a>(
-    users: &'a [UserAccount],
-    username: &str,
-    password: &str,
-) -> Option<&'a UserAccount> {
-    let user = users.iter().find(|u| u.username == username)?;
-    // Normalize PHP/Caddy $2y$ prefix to $2b$ if needed (bcrypt 0.17 supports $2a/$2b/$2y,
-    // normalizing ensures compatibility across versions).
+fn verify_user_password<'a>(user: &'a UserAccount, password: &str) -> Option<&'a UserAccount> {
+    // Normalize PHP/Caddy $2y$ prefix to $2b$ if needed.
     let normalized = if let Some(rest) = user.password_hash.strip_prefix("$2y$") {
         format!("$2b${rest}")
     } else {
@@ -91,6 +136,16 @@ fn find_verified_user<'a>(
     } else {
         None
     }
+}
+
+#[cfg(test)]
+fn find_verified_user<'a>(
+    users: &'a [UserAccount],
+    username: &str,
+    password: &str,
+) -> Option<&'a UserAccount> {
+    let user = users.iter().find(|u| u.username == username)?;
+    verify_user_password(user, password)
 }
 
 pub fn infer_machine_from_user(username: &str) -> String {

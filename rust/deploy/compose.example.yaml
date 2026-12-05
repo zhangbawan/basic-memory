@@ -6,6 +6,7 @@ services:
   basic-memory-rust:
     image: basic-memory-rust:latest
     container_name: basic-memory-rust
+    user: "1000:1000"
     restart: unless-stopped
     mem_limit: 96m
     ports:
