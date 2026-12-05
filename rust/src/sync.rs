@@ -471,11 +471,17 @@ pub fn spawn_file_watcher(
         let watcher_res: notify::Result<RecommendedWatcher> =
             notify::recommended_watcher(move |res: notify::Result<Event>| {
                 if let Ok(event) = res {
+                    let is_mutation = matches!(
+                        event.kind,
+                        notify::EventKind::Create(_)
+                            | notify::EventKind::Modify(_)
+                            | notify::EventKind::Remove(_)
+                    );
                     let touches_md = event
                         .paths
                         .iter()
                         .any(|p| is_markdown_file(p) || p.is_dir());
-                    if touches_md {
+                    if is_mutation && touches_md {
                         let _ = tx_cb.try_send(());
                     }
                 }
