@@ -1,0 +1,26 @@
+# Example users.toml (deploy with chmod 600, NEVER commit real hashes to git)
+# Existing Caddy bcrypt hashes ($2a$/$2b$/$2y$) can be reused directly.
+
+[[users]]
+username = "memory-agent"
+password_hash = "$2a$14$REPLACE_WITH_REAL_BCRYPT_HASH"
+role = "full"
+default_machine = "mac-mini"
+
+[[users]]
+username = "workpc-e8trd91"
+password_hash = "$2a$14$REPLACE_WITH_REAL_BCRYPT_HASH"
+role = "full"
+default_machine = "workpc-e8trd91"
+
+[[users]]
+username = "dashone"
+password_hash = "$2a$14$REPLACE_WITH_REAL_BCRYPT_HASH"
+role = "full"
+default_machine = "dashone"
+
+[[users]]
+username = "muse-connector"
+password_hash = "$2a$14$REPLACE_WITH_REAL_BCRYPT_HASH"
+role = "mcp_only"
+default_machine = "muse"

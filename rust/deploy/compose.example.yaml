@@ -1,0 +1,45 @@
+# Single-container Basic Memory (Rust) replacing both Python basic-memory and Caddy password-proxy.
+# Copy to NAS .../basic-memory/compose.yaml (keep users.toml and .env outside git, chmod 600).
+name: basic-memory-rust
+
+services:
+  basic-memory-rust:
+    image: basic-memory-rust:latest
+    container_name: basic-memory-rust
+    restart: unless-stopped
+    mem_limit: 96m
+    ports:
+      # Directly serves cloudflared tunnel for mcp.glassfen.com (replaces Caddy :48767)
+      - "127.0.0.1:48767:48767"
+    networks:
+      - life-os-net
+    environment:
+      BM_BIND_ADDR: 0.0.0.0:48767
+      BM_DATABASE_URL: ${BM_DATABASE_URL}
+      BM_DB_MAX_CONNECTIONS: "4"
+      BM_KNOWLEDGE_ROOT: /app/data
+      BM_DEFAULT_PROJECT: main
+      BM_DEFAULT_PROJECT_DIR: basic-memory
+      BM_UI_DIR: /srv/basic-memory-ui
+      BM_USERS_FILE: /etc/basic-memory/users.toml
+      BM_ALLOWED_ORIGINS: https://mcp.glassfen.com
+      BM_IDENTITY_MODE: prefer
+      BM_AUDIT_RETENTION_DAYS: "30"
+    volumes:
+      - basic-memory_knowledge:/app/data
+      - ./users.toml:/etc/basic-memory/users.toml:ro
+      - ./ui:/srv/basic-memory-ui:ro
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:48767/health"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+      start_period: 10s
+
+volumes:
+  basic-memory_knowledge:
+    external: true
+
+networks:
+  life-os-net:
+    external: true

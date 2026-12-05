@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <meta name="referrer" content="no-referrer">
+  <title>Basic Memory · 笔记与监控</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="./style.css">
+  <script src="./markdown-it.min.js" defer></script>
+  <script src="./app.js" type="module"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand-group">
+      <div class="brand"><span class="brand-mark" aria-hidden="true"></span><span>Basic Memory</span></div>
+      <nav class="nav-tabs" aria-label="视图切换">
+        <button class="tab active" id="tab-notes" type="button" aria-pressed="true">笔记</button>
+        <button class="tab" id="tab-monitor" type="button" aria-pressed="false">监控</button>
+      </nav>
+    </div>
+    <form class="search" id="search-form" role="search">
+      <label class="sr-only" for="search">搜索笔记</label>
+      <input id="search" type="search" placeholder="搜索项目中的笔记" autocomplete="off" maxlength="200">
+      <button class="quiet" type="submit">搜索</button>
+    </form>
+    <div class="topbar-actions">
+      <button class="primary" id="new-note" type="button" disabled>＋ 新建笔记</button>
+    </div>
+  </header>
+
+  <main class="workspace" id="view-notes">
+    <aside class="library" aria-label="笔记库">
+      <div class="project">
+        <label for="project">项目</label>
+        <select id="project" disabled></select>
+      </div>
+      <div class="library-heading">
+        <h1 id="list-title">笔记</h1>
+        <button id="refresh" class="quiet" type="button" disabled>刷新</button>
+      </div>
+      <nav id="breadcrumb" class="breadcrumb" aria-label="当前文件夹"></nav>
+      <p class="status" id="list-status" role="status">正在连接 Basic Memory…</p>
+      <ul id="notes" class="notes" aria-label="笔记和文件夹"></ul>
+      <button class="quiet more" id="more" type="button" hidden>加载更多</button>
+    </aside>
+    <section class="reader" aria-label="笔记内容">
+      <div class="empty" id="reader-empty">
+        <span class="empty-mark" aria-hidden="true"></span>
+        <h2 id="empty-title">选择一篇笔记</h2>
+        <p id="empty-copy">从左侧打开笔记，或新建一篇。</p>
+      </div>
+      <article id="note" class="note" hidden>
+        <header class="note-header">
+          <div>
+            <p class="file-path" id="note-path"></p>
+            <h2 id="note-title"></h2>
+          </div>
+          <button class="quiet" id="edit" type="button">编辑</button>
+        </header>
+        <div class="markdown" id="note-content"></div>
+      </article>
+      <form id="editor" class="note editor" hidden>
+        <header class="note-header">
+          <h2 id="editor-title">编辑笔记</h2>
+          <div class="actions">
+            <button class="quiet" id="cancel" type="button">取消</button>
+            <button class="primary" id="save" type="submit">保存</button>
+          </div>
+        </header>
+        <div class="editor-path" id="editor-path" hidden>
+          <label for="filename">文件名</label>
+          <input id="filename" type="text" maxlength="120" placeholder="例如：项目交接.md" autocomplete="off">
+        </div>
+        <label class="sr-only" for="markdown">Markdown 内容</label>
+        <textarea id="markdown" rows="15" spellcheck="false" required></textarea>
+        <p id="editor-status" class="status" role="status"></p>
+      </form>
+      <p id="reader-status" class="status reader-status" role="status"></p>
+    </section>
+  </main>
+
+  <main class="monitor-page" id="view-monitor" hidden>
+    <div class="monitor-header">
+      <div>
+        <h1>服务状态与 Agent 调用监控</h1>
+        <p class="status" id="monitor-status" role="status">点击刷新或切换到此页自动加载</p>
+      </div>
+      <button class="quiet" id="monitor-refresh" type="button">刷新监控</button>
+    </div>
+
+    <section class="kpi-grid" id="monitor-kpis" aria-label="核心指标"></section>
+
+    <section class="panel">
+      <h2>机器 · Agent 活跃度统计</h2>
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>机器</th>
+              <th>Agent</th>
+              <th>账号</th>
+              <th>上报方式</th>
+              <th>会话</th>
+              <th>调用次数</th>
+              <th>错误</th>
+              <th>平均耗时</th>
+              <th>最近活跃</th>
+            </tr>
+          </thead>
+          <tbody id="monitor-clients"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="panel">
+      <h2>工具调用排行</h2>
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>工具名</th>
+              <th>调用次数</th>
+              <th>错误次数</th>
+              <th>平均耗时</th>
+            </tr>
+          </thead>
+          <tbody id="monitor-tools"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="panel">
+      <h2>最近 30 条调用流水</h2>
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>时间</th>
+              <th>机器 · Agent</th>
+              <th>工具</th>
+              <th>项目 / 目标</th>
+              <th>状态</th>
+              <th>耗时</th>
+            </tr>
+          </thead>
+          <tbody id="monitor-recent"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+</body>
+</html>
