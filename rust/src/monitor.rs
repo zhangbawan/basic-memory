@@ -27,6 +27,8 @@ pub struct ClientStat {
     pub auth_user: String,
     pub identity_source: String,
     pub sessions: i64,
+    pub read_calls: i64,
+    pub write_calls: i64,
     pub total_calls: i64,
     pub error_calls: i64,
     pub avg_duration_ms: f64,
@@ -36,6 +38,7 @@ pub struct ClientStat {
 #[derive(Debug, Serialize)]
 pub struct ToolStat {
     pub tool_name: String,
+    pub is_write: bool,
     pub total_calls: i64,
     pub error_calls: i64,
     pub avg_duration_ms: f64,
@@ -49,6 +52,7 @@ pub struct AuditEntry {
     pub machine: String,
     pub agent: String,
     pub tool_name: String,
+    pub is_write: bool,
     pub project: Option<String>,
     pub target: Option<String>,
     pub status: String,
@@ -57,13 +61,35 @@ pub struct AuditEntry {
 }
 
 #[derive(Debug, Serialize)]
+pub struct AuditSummary {
+    pub include_web_ui: bool,
+    pub agent_read_calls: i64,
+    pub agent_write_calls: i64,
+    pub agent_error_calls: i64,
+    pub web_ui_calls: i64,
+}
+
+#[derive(Debug, Serialize)]
 pub struct StatusResponse {
     pub server: ServerStatus,
     pub database: DatabaseStatus,
     pub index: IndexStatus,
+    pub summary: AuditSummary,
     pub clients: Vec<ClientStat>,
     pub tools: Vec<ToolStat>,
     pub recent_calls: Vec<AuditEntry>,
+}
+
+pub fn is_write_tool(tool_name: &str) -> bool {
+    matches!(
+        tool_name,
+        "bm_write"
+            | "bm_edit"
+            | "bm_move"
+            | "bm_delete"
+            | "bm_project_create"
+            | "bm_project_delete"
+    )
 }
 
 #[derive(Debug, Serialize)]
@@ -239,6 +265,7 @@ pub async fn build_status(
     started_instant: Instant,
     started_at: DateTime<Utc>,
     sync_metrics: &Arc<RwLock<SyncMetrics>>,
+    include_web_ui: bool,
 ) -> anyhow::Result<StatusResponse> {
     let db_ok = sqlx::query_scalar::<_, i32>("SELECT 1")
         .fetch_one(pool)
@@ -257,6 +284,33 @@ pub async fn build_status(
     .fetch_one(pool)
     .await?;
 
+    let summary_row = sqlx::query(
+        r#"
+        SELECT
+            COUNT(*) FILTER (
+                WHERE agent <> 'web-ui'
+                  AND tool_name NOT IN ('bm_write', 'bm_edit', 'bm_move', 'bm_delete', 'bm_project_create', 'bm_project_delete')
+            )::bigint AS agent_read_calls,
+            COUNT(*) FILTER (
+                WHERE agent <> 'web-ui'
+                  AND tool_name IN ('bm_write', 'bm_edit', 'bm_move', 'bm_delete', 'bm_project_create', 'bm_project_delete')
+            )::bigint AS agent_write_calls,
+            COUNT(*) FILTER (WHERE agent <> 'web-ui' AND status = 'error')::bigint AS agent_error_calls,
+            COUNT(*) FILTER (WHERE agent = 'web-ui')::bigint AS web_ui_calls
+        FROM mcp_audit_logs
+        "#,
+    )
+    .fetch_one(pool)
+    .await?;
+
+    let summary = AuditSummary {
+        include_web_ui,
+        agent_read_calls: summary_row.get("agent_read_calls"),
+        agent_write_calls: summary_row.get("agent_write_calls"),
+        agent_error_calls: summary_row.get("agent_error_calls"),
+        web_ui_calls: summary_row.get("web_ui_calls"),
+    };
+
     let client_rows = sqlx::query(
         r#"
         WITH call_agg AS (
@@ -264,11 +318,18 @@ pub async fn build_status(
                 machine,
                 agent,
                 auth_user,
+                COUNT(*) FILTER (
+                    WHERE tool_name NOT IN ('bm_write', 'bm_edit', 'bm_move', 'bm_delete', 'bm_project_create', 'bm_project_delete')
+                )::bigint AS read_calls,
+                COUNT(*) FILTER (
+                    WHERE tool_name IN ('bm_write', 'bm_edit', 'bm_move', 'bm_delete', 'bm_project_create', 'bm_project_delete')
+                )::bigint AS write_calls,
                 COUNT(*)::bigint AS total_calls,
                 COUNT(*) FILTER (WHERE status = 'error')::bigint AS error_calls,
                 COALESCE(AVG(duration_ms)::double precision, 0) AS avg_duration_ms,
                 MAX(occurred_at) AS last_call_at
             FROM mcp_audit_logs
+            WHERE ($1 OR agent <> 'web-ui')
             GROUP BY machine, agent, auth_user
         ),
         sess_agg AS (
@@ -280,6 +341,7 @@ pub async fn build_status(
                 MAX(identity_source) AS identity_source,
                 MAX(last_seen_at) AS last_seen_at
             FROM mcp_sessions
+            WHERE ($1 OR agent <> 'web-ui')
             GROUP BY machine, agent, auth_user
         )
         SELECT
@@ -288,6 +350,8 @@ pub async fn build_status(
             COALESCE(c.auth_user, s.auth_user) AS auth_user,
             COALESCE(s.identity_source, 'fallback') AS identity_source,
             COALESCE(s.sessions, 0) AS sessions,
+            COALESCE(c.read_calls, 0) AS read_calls,
+            COALESCE(c.write_calls, 0) AS write_calls,
             COALESCE(c.total_calls, 0) AS total_calls,
             COALESCE(c.error_calls, 0) AS error_calls,
             COALESCE(c.avg_duration_ms, 0) AS avg_duration_ms,
@@ -299,6 +363,7 @@ pub async fn build_status(
         LIMIT 50
         "#,
     )
+    .bind(include_web_ui)
     .fetch_all(pool)
     .await?;
 
@@ -310,6 +375,8 @@ pub async fn build_status(
             auth_user: r.get("auth_user"),
             identity_source: r.get("identity_source"),
             sessions: r.get("sessions"),
+            read_calls: r.get("read_calls"),
+            write_calls: r.get("write_calls"),
             total_calls: r.get("total_calls"),
             error_calls: r.get("error_calls"),
             avg_duration_ms: (r.get::<f64, _>("avg_duration_ms") * 10.0).round() / 10.0,
@@ -325,21 +392,28 @@ pub async fn build_status(
             COUNT(*) FILTER (WHERE status = 'error')::bigint AS error_calls,
             COALESCE(AVG(duration_ms)::double precision, 0) AS avg_duration_ms
         FROM mcp_audit_logs
+        WHERE ($1 OR agent <> 'web-ui')
         GROUP BY tool_name
         ORDER BY total_calls DESC
         LIMIT 30
         "#,
     )
+    .bind(include_web_ui)
     .fetch_all(pool)
     .await?;
 
     let tools = tool_rows
         .into_iter()
-        .map(|r| ToolStat {
-            tool_name: r.get("tool_name"),
-            total_calls: r.get("total_calls"),
-            error_calls: r.get("error_calls"),
-            avg_duration_ms: (r.get::<f64, _>("avg_duration_ms") * 10.0).round() / 10.0,
+        .map(|r| {
+            let tool_name: String = r.get("tool_name");
+            let is_write = is_write_tool(&tool_name);
+            ToolStat {
+                tool_name,
+                is_write,
+                total_calls: r.get("total_calls"),
+                error_calls: r.get("error_calls"),
+                avg_duration_ms: (r.get::<f64, _>("avg_duration_ms") * 10.0).round() / 10.0,
+            }
         })
         .collect();
 
@@ -347,27 +421,34 @@ pub async fn build_status(
         r#"
         SELECT id, occurred_at, auth_user, machine, agent, tool_name, project, target, status, error_code, duration_ms
         FROM mcp_audit_logs
+        WHERE ($1 OR agent <> 'web-ui')
         ORDER BY id DESC
-        LIMIT 30
+        LIMIT 50
         "#,
     )
+    .bind(include_web_ui)
     .fetch_all(pool)
     .await?;
 
     let recent_calls = recent_rows
         .into_iter()
-        .map(|r| AuditEntry {
-            id: r.get("id"),
-            occurred_at: r.get("occurred_at"),
-            auth_user: r.get("auth_user"),
-            machine: r.get("machine"),
-            agent: r.get("agent"),
-            tool_name: r.get("tool_name"),
-            project: r.get("project"),
-            target: r.get("target"),
-            status: r.get("status"),
-            error_code: r.get("error_code"),
-            duration_ms: r.get("duration_ms"),
+        .map(|r| {
+            let tool_name: String = r.get("tool_name");
+            let is_write = is_write_tool(&tool_name);
+            AuditEntry {
+                id: r.get("id"),
+                occurred_at: r.get("occurred_at"),
+                auth_user: r.get("auth_user"),
+                machine: r.get("machine"),
+                agent: r.get("agent"),
+                tool_name,
+                is_write,
+                project: r.get("project"),
+                target: r.get("target"),
+                status: r.get("status"),
+                error_code: r.get("error_code"),
+                duration_ms: r.get("duration_ms"),
+            }
         })
         .collect();
 
@@ -396,6 +477,7 @@ pub async fn build_status(
             last_sync_ms: sm.last_sync_ms,
             total_syncs: sm.total_syncs,
         },
+        summary,
         clients,
         tools,
         recent_calls,

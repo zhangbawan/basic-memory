@@ -14,7 +14,7 @@ use crate::tools::{
 };
 
 pub async fn bm_read(ctx: &ToolContext<'_>, args: &Map<String, Value>) -> ToolResult {
-    let raw_id = arg_str(args, &["identifier", "file_path", "url"])
+    let raw_id = arg_str(args, &["identifier", "file_path", "path", "url"])
         .ok_or_else(|| ToolError::invalid("`identifier` is required"))?;
     let proj = resolve_project(ctx.pool, arg_str(args, &["project"]))
         .await
@@ -97,7 +97,7 @@ pub async fn bm_write(ctx: &ToolContext<'_>, args: &Map<String, Value>) -> ToolR
         .await
         .map_err(|e| ToolError::not_found(e.to_string()))?;
 
-    let rel_file_path = if let Some(ident) = arg_str(args, &["identifier", "file_path"]) {
+    let rel_file_path = if let Some(ident) = arg_str(args, &["identifier", "file_path", "path"]) {
         let mut p = normalize_rel_path(&clean_identifier(ident))
             .map_err(|e| ToolError::invalid(e.to_string()))?;
         if p.is_empty() {
@@ -219,7 +219,7 @@ pub async fn bm_write(ctx: &ToolContext<'_>, args: &Map<String, Value>) -> ToolR
 }
 
 pub async fn bm_edit(ctx: &ToolContext<'_>, args: &Map<String, Value>) -> ToolResult {
-    let raw_id = arg_str(args, &["identifier", "file_path"])
+    let raw_id = arg_str(args, &["identifier", "file_path", "path"])
         .ok_or_else(|| ToolError::invalid("`identifier` is required"))?;
     let command = arg_str(args, &["command", "operation"])
         .ok_or_else(|| ToolError::invalid("`command` is required"))?;

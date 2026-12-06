@@ -126,8 +126,10 @@ export async function tool(name, args) {
   }
 }
 
-export async function fetchStatus() {
-  const response = await fetch(statusEndpoint, {
+export async function fetchStatus(includeWebUi = false) {
+  const url = new URL(statusEndpoint.href);
+  url.searchParams.set("include_web_ui", includeWebUi ? "true" : "false");
+  const response = await fetch(url, {
     method: "GET",
     credentials: "same-origin",
     cache: "no-store",

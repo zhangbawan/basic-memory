@@ -175,6 +175,27 @@ textarea { margin-top: 1rem; display: block; resize: vertical; min-height: 14rem
   flex-wrap: wrap;
 }
 .monitor-header p { margin: .35rem 0 0; }
+.monitor-controls {
+  display: flex;
+  align-items: center;
+  gap: .85rem;
+  flex-wrap: wrap;
+}
+.toggle-label {
+  display: inline-flex;
+  align-items: center;
+  gap: .4rem;
+  font-size: .85rem;
+  color: var(--quiet);
+  cursor: pointer;
+  user-select: none;
+}
+.toggle-label input[type="checkbox"] {
+  width: auto;
+  margin: 0;
+  padding: 0;
+  accent-color: var(--accent);
+}
 .kpi-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
@@ -217,6 +238,7 @@ textarea { margin-top: 1rem; display: block; resize: vertical; min-height: 14rem
 .badge-ok { background: var(--ok-bg); color: var(--ok-fg); }
 .badge-err { background: var(--err-bg); color: var(--err-fg); }
 .badge-warn { background: var(--warn-bg); color: var(--warn-fg); }
+.badge-muted { background: #edf2ee; color: var(--quiet); }
 
 @media (max-width: 720px) {
   .topbar { grid-template-columns: 1fr auto; gap: .65rem; }

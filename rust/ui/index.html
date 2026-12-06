@@ -87,7 +87,13 @@
         <h1>服务状态与 Agent 调用监控</h1>
         <p class="status" id="monitor-status" role="status">点击刷新或切换到此页自动加载</p>
       </div>
-      <button class="quiet" id="monitor-refresh" type="button">刷新监控</button>
+      <div class="monitor-controls">
+        <label class="toggle-label">
+          <input type="checkbox" id="monitor-show-webui">
+          <span id="monitor-show-webui-label">显示 web-ui 浏览记录</span>
+        </label>
+        <button class="quiet" id="monitor-refresh" type="button">刷新监控</button>
+      </div>
     </div>
 
     <section class="kpi-grid" id="monitor-kpis" aria-label="核心指标"></section>
@@ -103,7 +109,9 @@
               <th>账号</th>
               <th>上报方式</th>
               <th>会话</th>
-              <th>调用次数</th>
+              <th>读</th>
+              <th>写</th>
+              <th>总计</th>
               <th>错误</th>
               <th>平均耗时</th>
               <th>最近活跃</th>
@@ -121,6 +129,7 @@
           <thead>
             <tr>
               <th>工具名</th>
+              <th>类型</th>
               <th>调用次数</th>
               <th>错误次数</th>
               <th>平均耗时</th>
@@ -132,13 +141,14 @@
     </section>
 
     <section class="panel">
-      <h2>最近 30 条调用流水</h2>
+      <h2>最近 50 条调用流水</h2>
       <div class="table-wrap">
         <table class="data-table">
           <thead>
             <tr>
               <th>时间</th>
               <th>机器 · Agent</th>
+              <th>类型</th>
               <th>工具</th>
               <th>项目 / 目标</th>
               <th>状态</th>

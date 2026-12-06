@@ -115,12 +115,21 @@ function kpiCard(label, value, sub) {
 
 async function loadMonitor() {
   $("monitor-refresh").disabled = true;
+  const includeWebUi = Boolean($("monitor-show-webui")?.checked);
   status("monitor-status", "正在加载服务状态…");
   try {
-    const data = await fetchStatus();
+    const data = await fetchStatus(includeWebUi);
     const srv = data.server || {};
     const db = data.database || {};
     const idx = data.index || {};
+    const sum = data.summary || {};
+    const webUiCount = sum.web_ui_calls ?? 0;
+    const toggleLabel = $("monitor-show-webui-label");
+    if (toggleLabel) {
+      toggleLabel.textContent = includeWebUi
+        ? `显示 web-ui 浏览记录（含 ${webUiCount} 条）`
+        : `显示 web-ui 浏览记录（已隐藏 ${webUiCount} 条）`;
+    }
 
     $("monitor-kpis").replaceChildren(
       kpiCard(
@@ -139,6 +148,11 @@ async function loadMonitor() {
         `${idx.projects ?? 0} 项目 · ${idx.observations ?? 0} 观测 · ${idx.relations ?? 0} 双链`
       ),
       kpiCard(
+        "Agent 读写统计",
+        `${sum.agent_read_calls ?? 0} 读 / ${sum.agent_write_calls ?? 0} 写`,
+        `报错 ${sum.agent_error_calls ?? 0} · web-ui 浏览 ${webUiCount}`
+      ),
+      kpiCard(
         "最近同步",
         `${idx.last_sync_ms ?? 0} ms`,
         `${readDateTime(idx.last_sync_at)} · 模式 ${srv.identity_mode || "prefer"}`
@@ -150,20 +164,23 @@ async function loadMonitor() {
     const clients = Array.isArray(data.clients) ? data.clients : [];
     if (!clients.length) {
       const tr = document.createElement("tr");
-      const td = cell("暂无客户端调用记录");
-      td.colSpan = 9;
+      const td = cell(includeWebUi ? "暂无客户端调用记录" : "暂无真实 Agent 调用记录");
+      td.colSpan = 11;
       tr.append(td);
       clientsBody.append(tr);
     } else {
       for (const c of clients) {
         const tr = document.createElement("tr");
         const srcKind = c.identity_source === "header" ? "ok" : "warn";
+        const writeCount = c.write_calls ?? 0;
         tr.append(
           cell(c.machine || "-", "mono"),
           cell(c.agent || "-", "mono"),
           cell(c.auth_user || "-"),
           badgeCell(c.identity_source || "fallback", srcKind),
           cell(String(c.sessions ?? 0)),
+          cell(String(c.read_calls ?? 0)),
+          writeCount > 0 ? badgeCell(String(writeCount), "ok") : cell("0"),
           cell(String(c.total_calls ?? 0)),
           cell(String(c.error_calls ?? 0)),
           cell(`${c.avg_duration_ms ?? 0} ms`),
@@ -179,7 +196,7 @@ async function loadMonitor() {
     if (!tools.length) {
       const tr = document.createElement("tr");
       const td = cell("暂无工具调用记录");
-      td.colSpan = 4;
+      td.colSpan = 5;
       tr.append(td);
       toolsBody.append(tr);
     } else {
@@ -187,6 +204,7 @@ async function loadMonitor() {
         const tr = document.createElement("tr");
         tr.append(
           cell(t.tool_name, "mono"),
+          badgeCell(t.is_write ? "写" : "读", t.is_write ? "ok" : "muted"),
           cell(String(t.total_calls ?? 0)),
           cell(String(t.error_calls ?? 0)),
           cell(`${t.avg_duration_ms ?? 0} ms`)
@@ -200,8 +218,8 @@ async function loadMonitor() {
     const recent = Array.isArray(data.recent_calls) ? data.recent_calls : [];
     if (!recent.length) {
       const tr = document.createElement("tr");
-      const td = cell("暂无流水记录");
-      td.colSpan = 6;
+      const td = cell(includeWebUi ? "暂无流水记录" : "暂无真实 Agent 调用流水");
+      td.colSpan = 7;
       tr.append(td);
       recentBody.append(tr);
     } else {
@@ -212,6 +230,7 @@ async function loadMonitor() {
         tr.append(
           cell(readDateTime(r.occurred_at)),
           cell(`${r.machine} · ${r.agent}`, "mono"),
+          badgeCell(r.is_write ? "写" : "读", r.is_write ? "ok" : "muted"),
           cell(r.tool_name, "mono"),
           cell(targetLabel, "wrap-cell"),
           badgeCell(ok ? "ok" : (r.error_code || "error"), ok ? "ok" : "err"),
@@ -449,6 +468,7 @@ async function initialize() {
 $("tab-notes").addEventListener("click", () => switchView("notes"));
 $("tab-monitor").addEventListener("click", () => switchView("monitor"));
 $("monitor-refresh").addEventListener("click", () => void loadMonitor());
+$("monitor-show-webui").addEventListener("change", () => void loadMonitor());
 
 $("project").addEventListener("change", () => {
   if (!leaveDraft()) {

@@ -18,11 +18,12 @@ use std::time::Instant;
 use anyhow::Result;
 use axum::Router;
 use axum::body::Bytes;
-use axum::extract::{Path as AxumPath, State};
+use axum::extract::{Path as AxumPath, Query, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Redirect, Response};
 use axum::routing::{get, post};
 use chrono::{DateTime, Utc};
+use serde::Deserialize;
 use sqlx::PgPool;
 use tokio::sync::RwLock;
 use tracing::{info, warn};
@@ -127,16 +128,27 @@ async fn health_handler(State(state): State<AppState>) -> impl IntoResponse {
     )
 }
 
-async fn status_handler(State(state): State<AppState>, headers: HeaderMap) -> Response {
+#[derive(Debug, Deserialize)]
+struct StatusQuery {
+    include_web_ui: Option<bool>,
+}
+
+async fn status_handler(
+    State(state): State<AppState>,
+    Query(query): Query<StatusQuery>,
+    headers: HeaderMap,
+) -> Response {
     if let Err((code, msg)) = authenticate(&headers, &state.config, true) {
         return auth_error_response(code, msg);
     }
+    let include_web_ui = query.include_web_ui.unwrap_or(true);
     match build_status(
         &state.pool,
         &state.config,
         state.started_instant,
         state.started_at,
         &state.sync_metrics,
+        include_web_ui,
     )
     .await
     {
